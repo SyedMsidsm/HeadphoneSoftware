@@ -29,9 +29,9 @@ use tauri::{
 };
 use windows::{
     Win32::{
-        Foundation::{HWND, LPARAM, WPARAM},
-        System::{Registry::*, Threading::CreateMutexW},
-        UI::{Shell::ShellExecuteW, WindowsAndMessaging::{FindWindowW, PostMessageW, SW_SHOWNORMAL, WM_APP}},
+        Foundation::{ERROR_TIMEOUT, GetLastError, HWND, LPARAM, WPARAM},
+        System::{DataExchange::COPYDATASTRUCT, Registry::*, Threading::CreateMutexW},
+        UI::{Shell::ShellExecuteW, WindowsAndMessaging::{FindWindowW, PostMessageW, SMTO_NORMAL, SW_SHOWNORMAL, SendMessageTimeoutW, WM_APP, WM_COPYDATA}},
     },
     core::{HSTRING, w},
 };
@@ -500,7 +500,26 @@ fn open(what: &str) -> bool {
         }
         let _ = unsafe { RegCloseKey(key) };
     }
-    unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(what), None, None, SW_SHOWNORMAL) }.0 as isize > 32
+    let place = home_of(what);
+    unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(what), None, &HSTRING::from(place.as_os_str()), SW_SHOWNORMAL) }.0 as isize > 32
+}
+
+/// A program starts in its own folder: Equalizer APO's device list looks for its parts there. Empty for a web page.
+fn home_of(what: &str) -> PathBuf {
+    std::path::Path::new(what).parent().filter(|p| p.is_absolute()).map(PathBuf::from).unwrap_or_default()
+}
+
+/// Says it straight to the open Handy, in the way a second handy.exe would, without starting one. False if Handy did not take it.
+fn tell_handy(what: &str) -> bool {
+    let words = format!("C:\\|handy.exe|{what}\0");
+    let data = COPYDATASTRUCT { dwData: 1542, cbData: words.len() as u32, lpData: words.as_ptr() as _ };
+    unsafe {
+        let Ok(window) = FindWindowW(w!("com.pais.handy-sic"), None) else { return false };
+        let mut took = 0;
+        let sent = SendMessageTimeoutW(window, WM_COPYDATA, WPARAM(0), LPARAM(&raw const data as isize), SMTO_NORMAL, 3000, Some(&mut took));
+        // too slow is not a no: it may still come through, and asking twice would stop it again
+        if sent.0 == 0 { GetLastError() == ERROR_TIMEOUT } else { took == 1 }
+    }
 }
 
 /// The same as Handy's own shortcut. Opens Handy next to the clock first if it is closed.
@@ -524,7 +543,9 @@ fn handy(app: &AppHandle) {
             }
             thread::sleep(Duration::from_secs(2)); // it drops commands sent earlier
         }
-        let _ = Command::new(&exe).arg("--toggle-transcription").spawn();
+        if !tell_handy("--toggle-transcription") {
+            let _ = Command::new(&exe).arg("--toggle-transcription").spawn();
+        }
         BUSY.store(false, Relaxed);
     });
 }
@@ -668,4 +689,22 @@ fn main() {
         })
         .run(tauri::generate_context!())
         .expect("the app could not start");
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn programs_start_in_their_own_folder() {
+        assert_eq!(super::home_of(r"C:\Program Files\EqualizerAPO\DeviceSelector.exe"), std::path::Path::new(r"C:\Program Files\EqualizerAPO"));
+        assert_eq!(super::home_of(super::APO_PAGE), std::path::Path::new(""));
+    }
+
+    /// Needs an open, idle Handy. "--cancel" does nothing while it is idle.
+    #[test]
+    #[ignore]
+    fn handy_takes_a_message() {
+        let t = std::time::Instant::now();
+        assert!(super::tell_handy("--cancel"));
+        println!("Handy took it in {:?}", t.elapsed());
+    }
 }

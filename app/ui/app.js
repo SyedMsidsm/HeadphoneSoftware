@@ -247,7 +247,7 @@ addEventListener('keydown', e => { if (e.key === 'F5' || e.key === 'F7' || e.ctr
 /* ---------- start ---------- */
 let boot = null;
 async function start() {
-  const me = boot = {}; app.classList.remove('test'); app.classList.add('cold'); $('lost').classList.remove('show'); World.sleep(); delete running.eq; delete running.vol; shown = Array(10).fill(0); showEq(); showVolume(0);
+  const me = boot = {}; app.classList.remove('test'); app.classList.add('cold'); $('lost').classList.remove('show'); World.fly(PATCH[mine().patch].world); World.sleep(); delete running.eq; delete running.vol; shown = Array(10).fill(0); showEq(); showVolume(0);
   if (!still()) {
     await wait(220); if (boot !== me) return; app.classList.replace('cold', 'test');
     $('world').animate([{ clipPath: 'inset(49.6% 12%)', filter: 'brightness(4)' }, { clipPath: 'inset(49.2% 0)', filter: 'brightness(3)', offset: .3 }, { clipPath: 'inset(0)', filter: 'none' }], { duration: 320, easing: EASE });

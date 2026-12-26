@@ -56,9 +56,10 @@ impl Default for Store {
         };
         Self {
             profiles: vec![
-                make(1, "Music", "music", [5, 5, 4, 2, 0, -1, 0, 2, 3, 3], NORMAL[1]),
-                make(2, "Calls", "calls", [-8, -6, -4, -1, 2, 4, 5, 3, -1, -4], "Mute microphone"),
-                make(3, "Gaming", "gaming", [4, 4, 2, 0, -2, 0, 2, 5, 4, 2], "Mute microphone"),
+                make(1, "Coding", "study", [-4, -3, -2, -2, 0, 2, 4, 4, 1, 0], NORMAL[1]), // spoken words: less rumble, more 1-4 kHz
+                make(2, "Gaming", "gaming", [-2, 0, 1, -1, -1, 1, 4, 5, 3, 1], "Mute microphone"), // footsteps: 2-8 kHz
+                make(3, "Movies", "movies", [5, 5, 3, 0, -1, 1, 3, 2, 2, 2], NORMAL[1]), // deep bass, voices still clear
+                make(4, "Music", "music", [4, 4, 2, 0, -1, 0, 1, 2, 3, 3], NORMAL[1]), // warm bass, open top, singing left alone
             ],
             current: 0,
             eq_on: true,
@@ -176,7 +177,7 @@ mod tests {
     #[test]
     fn never_empty_and_never_more_than_six() {
         let mut s = Store { profiles: vec![], ..Store::default() }.tidy();
-        assert_eq!(s.profiles.len(), 3);
+        assert_eq!(s.profiles.len(), 4);
         let p = s.profiles[0].clone();
         s.profiles = vec![p; 9];
         assert_eq!(s.tidy().profiles.len(), MOST);

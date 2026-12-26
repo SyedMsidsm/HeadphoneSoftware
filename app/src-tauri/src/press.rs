@@ -33,6 +33,7 @@ impl Decoder {
                 }
                 None
             }
+            0x00 => self.waiting.take().map(|_| 0), // let go this soon: only one press does that
             0x02 if !again => Some(2),
             0x20 if !again => Some(3),
             0x04 if !again => Some(4),
@@ -70,6 +71,11 @@ mod tests {
     #[test]
     fn power_once() {
         assert_eq!(play(&[(1, 10), (0, 15)]), [0]);
+    }
+    #[test]
+    fn power_once_does_not_wait_for_the_timer() {
+        let mut d = Decoder::default();
+        assert_eq!((d.feed(1, 10), d.feed(0, 15), d.tick(100)), (None, Some(0), None));
     }
     #[test]
     fn power_three_times_is_one_press_of_its_own() {

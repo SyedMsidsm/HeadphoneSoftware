@@ -49,34 +49,35 @@ const said = async (what, words) => { await until(what, () => js(`document.getEl
 
 /* start */
 await until('connection text', () => T$('linkText'), 'Connected by Bluetooth'); await wait(1900); await shot('1-start');
-is('three profiles', await js(`[...document.querySelectorAll('.prof b')].map(b=>b.textContent)`), ['Music', 'Calls', 'Gaming', 'Add profile']);
+is('four profiles', await js(`[...document.querySelectorAll('.prof b')].map(b=>b.textContent)`), ['Coding', 'Gaming', 'Movies', 'Music', 'Add profile']);
+is('starts with the sky of its own planet', await js(`[...document.getElementById('world').getContext('2d').getImageData(0,0,1,1).data].slice(0,3)`), [0x13, 0x20, 0x1b]);
 is('volume number', await js(`document.querySelector('#volSeg span').textContent`), '62'); is('mic number', await js(`document.querySelector('#micSeg span').textContent`), '80'); is('battery number', await js(`document.querySelector('#battSeg span').textContent`), '80');
-is('fader of 31 Hz', await js(`+document.getElementById('f0').value`), 5); is('fader text', await T$('pText'), 'More bass and a little more treble');
-is('settings file is there', S().profiles.length, 3); is('starts with Windows', did().includes('start with Windows: true'), true);
+is('fader of 31 Hz', await js(`+document.getElementById('f0').value`), -4); is('fader text', await T$('pText'), 'A little less bass, a little more voice and a little more treble');
+is('settings file is there', S().profiles.length, 4); is('starts with Windows', did().includes('start with Windows: true'), true);
 
 /* equaliser */
 const seeOuts = async () => { const s = S(); s.outs = [OUT]; return s; };
 fs.writeFileSync(file('outs.json'), JSON.stringify(await seeOuts()));
-await js(`(()=>{const f=document.getElementById('f3');f.focus()})()`); await key('ArrowUp', 38); await key('ArrowUp', 38); await until('a moved fader is saved', () => S().profiles[0].eq[3], 4);
+await js(`(()=>{const f=document.getElementById('f3');f.focus()})()`); for (let i = 0; i < 3; i++) await key('ArrowUp', 38); await until('a moved fader is saved', () => S().profiles[0].eq[3], 1);
 await click('#f3', 1); await click('#f3', 2); await wait(50); await js(`document.getElementById('f3').ondblclick()`); await until('double click sets a fader to 0', () => S().profiles[0].eq[3], 0);
 await until('config.txt has our line', () => text('apo/config.txt'), 'Preamp: -6 dB\r\n# Include: example.txt\r\nInclude: muffs.txt\r\n');
 await click('#eqBtn'); await until('equaliser off is saved', () => S().eqOn, false); is('button says off', await T$('eqBtn'), 'Equaliser off'); await click('#eqBtn'); await until('equaliser on again', () => S().eqOn, true);
 await click('#flatBtn'); await until('flat', () => S().profiles[0].eq, Array(10).fill(0));
 
 /* profiles */
-await click('.prof:nth-child(2)'); await until('second profile chosen', () => S().current, 1); is('name on the plate', await T$('pName'), 'Calls'); await wait(900); await shot('2-calls');
-await click('.prof.add'); await until('a new profile', () => S().profiles.length, 4); await wait(400); await shot('3-edit'); await type('Night & day'); await click('#pats button:nth-child(5)'); await key('Enter', 13); await click('#edit button[type=submit]').catch(() => {});
-await until('named and dressed', () => { const p = S().profiles[3]; return [p.name, p.patch]; }, ['Night & day', 'sleep']);
-await click('#editBtn'); await type('Oops'); await key('Escape', 27); await wait(200); is('Escape keeps the old name', S().profiles[3].name, 'Night & day');
-await click('#editBtn'); await click('#delBtn'); await until('deleted', () => S().profiles.length, 3); await said('delete message', 'Night & day deleted'); await wait(300); await click('#undoBtn'); await until('undo brings it back', () => S().profiles[3]?.name, 'Night & day');
-await click('.prof.add'); await wait(150); await click('.prof.add'); await until('six profiles', () => S().profiles.length, 6); await wait(700); is('no seventh', await js(`!!document.querySelector('.prof.add')`), false); await shot('4-six');
+await click('.prof:nth-child(2)'); await until('second profile chosen', () => S().current, 1); is('name on the plate', await T$('pName'), 'Gaming'); await wait(900); await shot('2-gaming');
+await click('.prof.add'); await until('a new profile', () => S().profiles.length, 5); await wait(400); await shot('3-edit'); await type('Night & day'); await click('#pats button:nth-child(5)'); await key('Enter', 13); await click('#edit button[type=submit]').catch(() => {});
+await until('named and dressed', () => { const p = S().profiles[4]; return [p.name, p.patch]; }, ['Night & day', 'sleep']);
+await click('#editBtn'); await type('Oops'); await key('Escape', 27); await wait(200); is('Escape keeps the old name', S().profiles[4].name, 'Night & day');
+await click('#editBtn'); await click('#delBtn'); await until('deleted', () => S().profiles.length, 4); await said('delete message', 'Night & day deleted'); await wait(300); await click('#undoBtn'); await until('undo brings it back', () => S().profiles[4]?.name, 'Night & day');
+await click('.prof.add'); await until('six profiles', () => S().profiles.length, 6); await wait(700); is('no seventh', await js(`!!document.querySelector('.prof.add')`), false); await shot('4-six');
 
 /* headphone buttons */
 await click('.prof:nth-child(1)'); await click('#tabJobs'); await wait(300); await shot('5-buttons');
 const job = (n, j) => js(`(()=>{const s=document.querySelector('select[data-n="${n}"]');s.value=${JSON.stringify(j)};s.dispatchEvent(new Event('change',{bubbles:true}));return s.value})()`);
 is('Power starts Handy at first', S().profiles[0].jobs[0], 'Handy on/off'); is('faint on Bluetooth', await js(`document.querySelectorAll('.far').length`), 3);
 await phones({ link: 'usb' }); await until('dongle text', () => T$('linkText'), 'Connected by USB dongle'); is('none faint on the dongle', await js(`document.querySelectorAll('.far').length`), 0);
-clear(); await signal(1, 0); await until('Power once', did, ['Handy on/off']); clear(); await wait(450); await js(`Promise.all([1,1,0].map(s=>__TAURI__.core.invoke('pretend',{signal:s})))`); await until('Power 3 times', did, ['Voice assistant']);
+await until('leaves the Bluetooth line', () => did().at(-1), 'first in line for Bluetooth buttons: false'); clear(); await signal(1, 0); await until('Power once', did, ['Handy on/off']); clear(); await wait(450); await js(`Promise.all([1,1,0].map(s=>__TAURI__.core.invoke('pretend',{signal:s})))`); await until('Power 3 times', did, ['Voice assistant']);
 clear(); await signal(2, 0, 32, 0); await wait(400); is('usual jobs are left to Windows', did(), []);
 is('job chosen', await job(3, 'Mute sound'), 'Mute sound'); await until('job saved', () => S().profiles[0].jobs[3], 'Mute sound'); is('orange', await js(`document.querySelector('select[data-n="3"]').parentElement.classList.contains('changed')`), true);
 await signal(32, 0); await until('Hold Plus mutes', () => T$('muteBtn'), 'Muted'); is('no volume number while muted', await js(`document.querySelector('#volSeg span').textContent`), '---');
@@ -87,7 +88,7 @@ if (await T$('muteBtn') === 'Muted') await click('#muteBtn'); await until('sound
 await job(2, 'Volume down'); await until('saved', () => S().profiles[0].jobs[2], 'Volume down'); await signal(2, 0); await until('Plus as volume down', () => js(`document.querySelector('#volSeg span').textContent`), '56'); await signal(4, 0); await wait(200);
 await job(5, 'Mute microphone'); await until('saved', () => S().profiles[0].jobs[5], 'Mute microphone'); await signal(64, 0); await until('mic muted', () => T$('micBtn'), 'Mic is muted'); await signal(64, 0); await until('mic on', () => T$('micBtn'), 'Mute mic');
 await job(5, 'Equaliser on/off'); await until('saved', () => S().profiles[0].jobs[5], 'Equaliser on/off'); await signal(64, 0); await until('equaliser off by button', () => S().eqOn, false); is('page follows', await T$('eqBtn'), 'Equaliser off'); await signal(64, 0); await until('and on', () => S().eqOn, true);
-await job(5, 'Next profile'); await until('Next profile goes into every profile', () => S().profiles.every(p => p.jobs[5] === 'Next profile'), true); await signal(64, 0); await until('next profile', () => S().current, 1); await until('page follows', () => T$('pName'), 'Calls');
+await job(5, 'Next profile'); await until('Next profile goes into every profile', () => S().profiles.every(p => p.jobs[5] === 'Next profile'), true); await signal(64, 0); await until('next profile', () => S().current, 1); await until('page follows', () => T$('pName'), 'Gaming');
 await job(5, 'Take a screenshot'); await until('saved', () => S().profiles[1].jobs[5], 'Take a screenshot'); clear(); await signal(64, 0); await until('screenshot job', did, ['Take a screenshot']);
 await job(5, 'Do nothing'); await until('saved', () => S().profiles[1].jobs[5], 'Do nothing'); clear(); await signal(64); is('its key is stopped', await askKeys('key 177'), 'stopped 177'); is('and nothing is done', did(), []); await signal(0);
 await js(`document.querySelector('select[data-n="1"]').focus()`); await click('select[data-n="1"]'); await wait(300); await shot('6-list'); await key('Escape', 27);
@@ -113,7 +114,7 @@ fs.rmSync(file('apo/muffs.txt'), { force: true }); fs.mkdirSync(file('apo/muffs.
 
 /* settings */
 await click('#tabSet'); await wait(250); await shot('11-settings'); clear(); await click('.sw[data-k=boot]'); await until('start with Windows off', did, ['start with Windows: false']); await click('.sw[data-k=move]'); await until('calm', () => js(`document.documentElement.classList.contains('calm')`), true); await until('calm is saved', () => S().set.move, false);
-await click('#resetBtn'); await until('reset', () => [S().profiles.length, S().set.boot], [3, true]); await said('reset message', 'Everything is back to normal'); await click('#undoBtn'); await until('undo reset', () => [S().profiles.length, S().set.boot], [6, false]);
+await click('#resetBtn'); await until('reset', () => [S().profiles.length, S().set.boot], [4, true]); await said('reset message', 'Everything is back to normal'); await click('#undoBtn'); await until('undo reset', () => [S().profiles.length, S().set.boot], [6, false]);
 await click('.sw[data-k=move]'); await until('movement again', () => S().set.move, true);
 
 /* closed: next to the clock, pop-ups, and back */
@@ -121,14 +122,14 @@ is('app is in front', await askKeys('front'), 'front Muffs Mission Control'); aw
 await click('#closeBtn'); const popped = words => until('pop-up: ' + words, () => pop.js(`document.getElementById('say').classList.contains('show') && document.getElementById('sayText').textContent`), words); await popped('Still running, next to the clock'); await wait(350); await shot('12-pop', pop); is('told once', S().told, true);
 const front = await askKeys('front'); is('window is gone', front === 'front Muffs Mission Control', false); is('the pop-up does not take the keyboard', front === 'front Muffs message', false);
 await phones({ link: 'usb' }); await wait(300); clear(); await signal(1, 0); await until('buttons work while closed', did, ['Handy on/off']);
-await js(`__TAURI__.core.invoke('save',{store:{...${JSON.stringify({ x: 0 })},...${JSON.stringify(S())}, current:0, profiles:${JSON.stringify(S().profiles.map(p => ({ ...p, jobs: p.jobs.with(3, 'Next profile').with(5, 'Open this app') })))}}})`); await signal(32, 0); await popped('Calls'); await signal(64, 0); await until('Open this app', () => askKeys('front'), 'front Muffs Mission Control');
+await js(`__TAURI__.core.invoke('save',{store:{...${JSON.stringify({ x: 0 })},...${JSON.stringify(S())}, current:0, profiles:${JSON.stringify(S().profiles.map(p => ({ ...p, jobs: p.jobs.with(3, 'Next profile').with(5, 'Open this app') })))}}})`); await signal(32, 0); await popped('Gaming'); await signal(64, 0); await until('Open this app', () => askKeys('front'), 'front Muffs Mission Control');
 is('page and file agree', await js(`document.getElementById('pName').textContent`), S().profiles[S().current].name);
 
 is('no errors in the app', errors.filter(e => !/^\s*$|DevTools|WebView2|could not write the equaliser file/.test(e)), []);
 app.kill(); await wait(500);
 
 /* a second start: everything is remembered, --hidden stays hidden, and the equaliser file is right */
-fs.writeFileSync(file('settings.json'), text('outs.json')); await open(['--hidden']); await until('equaliser file', () => text('apo/muffs.txt').split('\r\n').slice(1, 4), [`Device: ${OUT}`, 'Preamp: -5 dB', 'GraphicEQ: 31 5; 62 5; 125 4; 250 2; 500 0; 1000 -1; 2000 0; 4000 2; 8000 3; 16000 3'], 8000);
+fs.writeFileSync(file('settings.json'), text('outs.json')); await open(['--hidden']); await until('equaliser file', () => text('apo/muffs.txt').split('\r\n').slice(1, 4), [`Device: ${OUT}`, 'Preamp: -4 dB', 'GraphicEQ: 31 -4; 62 -3; 125 -2; 250 -2; 500 0; 1000 2; 2000 4; 4000 4; 8000 1; 16000 0'], 8000);
 await wait(2500); is('--hidden stays hidden', (await askKeys('front')) === 'front Muffs Mission Control', false); app.kill(); keys.stdin.end(); keys.kill(); await wait(600);
 try { fs.rmSync(T, { recursive: true, force: true, maxRetries: 5 }); } catch {}
 console.log(`${good} checks passed, ${bad.length} failed`); process.exit(bad.length ? 1 : 0);
