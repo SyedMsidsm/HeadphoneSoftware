@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Muffs Mission Control</title>
+<link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<svg class="defs" width="0" height="0" aria-hidden="true"><defs><pattern id="stitch" width="2.4" height="2.4" patternUnits="userSpaceOnUse" patternTransform="rotate(32)"><rect width="1.1" height="2.4" fill="#000" opacity=".13"/></pattern></defs></svg>
+<main class="stage">
+  <div class="frame" id="frame">
+    <div class="app" id="app">
+
+      <header class="bar">
+        <div class="brand"><img src="icon.svg" alt="" width="36" height="36"><h1>Muffs Mission Control</h1></div>
+        <div class="link" role="status"><i class="lamp" id="linkLamp"></i><span id="linkText"></span></div>
+        <div class="batt" id="batt"><span id="battText">Battery</span><span class="cells" id="cells" aria-hidden="true"></span><span class="seg" id="battSeg"></span></div>
+        <div class="win">
+          <button type="button" id="minBtn" aria-label="Minimise"><svg viewBox="0 0 12 12"><path d="M2 6h8"/></svg></button>
+          <button type="button" id="closeBtn" aria-label="Close"><svg viewBox="0 0 12 12"><path d="M2.5 2.5l7 7M9.5 2.5l-7 7"/></svg></button>
+        </div>
+      </header>
+
+      <nav class="side" aria-label="Profiles"><div class="profiles" id="profiles"></div></nav>
+
+      <section class="centre">
+        <div class="screen">
+          <div class="glass" id="glass">
+            <canvas id="world" role="img" aria-label="A planet wearing headphones above mountains shaped by the equaliser"></canvas>
+            <div class="lost" id="lost"><b>Headphones not found</b><span>Turn them on, or plug in the USB dongle</span></div>
+          </div>
+        </div>
+
+        <div class="strip" id="view">
+          <div class="plate" id="plate"><h2 id="pName"></h2><p id="pText" aria-live="polite"></p></div>
+          <button type="button" class="pb" id="editBtn">Edit</button>
+        </div>
+        <form class="strip" id="edit" hidden>
+          <input id="eName" maxlength="14" autocomplete="off" spellcheck="false" aria-label="Profile name">
+          <div class="pats" id="pats" role="radiogroup" aria-label="Patch"></div>
+          <button type="button" class="pb" id="delBtn">Delete</button>
+          <button type="submit" class="pb">Done</button>
+        </form>
+
+        <div class="deck">
+          <div class="top">
+            <div class="tabs" id="tabs">
+              <div role="tablist" aria-label="What to change">
+                <button type="button" role="tab" id="tabEq" data-tab="eq" aria-controls="bank">Equaliser</button>
+                <button type="button" role="tab" id="tabJobs" data-tab="jobs" aria-controls="jobs">Headphone buttons</button>
+                <button type="button" role="tab" id="tabSet" data-tab="set" aria-controls="settings">Settings</button>
+              </div>
+              <div class="lit" id="puck" aria-hidden="true"><span>Equaliser</span><span>Headphone buttons</span><span>Settings</span></div>
+            </div>
+            <div class="acts" id="eqActs">
+              <button type="button" class="pb" id="flatBtn">Set to flat</button>
+              <button type="button" class="pb" id="eqBtn" aria-pressed="true">Equaliser on</button>
+            </div>
+            <div class="acts" id="jobActs" hidden><button type="button" class="pb" id="normalBtn">Set to normal</button></div>
+            <div class="acts" id="setActs" hidden><button type="button" class="pb" id="resetBtn">Reset everything</button></div>
+          </div>
+
+          <div class="bank" id="bank" role="tabpanel" aria-labelledby="tabEq"></div>
+          <div class="jobs" id="jobs" role="tabpanel" aria-labelledby="tabJobs" hidden></div>
+          <div class="settings" id="settings" role="tabpanel" aria-labelledby="tabSet" hidden></div>
+
+          <div class="sheet" id="sheet" role="group" aria-labelledby="sheetName" hidden>
+            <h3 id="sheetName">Set up the equaliser</h3>
+            <ol id="steps"><li><i class="lamp"></i>Install</li><li><i class="lamp"></i>Pick your headphones</li><li><i class="lamp"></i>Restart</li></ol>
+            <p id="stepText" aria-live="polite"></p>
+            <div><button type="button" class="pb" id="stepBtn"></button><button type="button" class="plain" id="laterBtn">Not now</button></div>
+          </div>
+        </div>
+      </section>
+
+      <aside class="levels" id="levels">
+        <div class="head"><label id="volLabel">Volume</label><span class="seg" id="volSeg"></span></div>
+        <div class="dial">
+          <svg id="ticks" viewBox="-100 -100 200 200" aria-hidden="true"></svg>
+          <div class="knob" id="knob" role="slider" tabindex="0" aria-labelledby="volLabel" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+        </div>
+        <button type="button" class="pb wide" id="muteBtn" aria-pressed="false">Mute</button>
+
+        <hr>
+
+        <div class="head"><label for="mic">Microphone</label><span class="seg" id="micSeg"></span></div>
+        <input type="range" class="slide" id="mic" min="0" max="100" value="80">
+        <button type="button" class="pb wide" id="micBtn" aria-pressed="false">Mute mic</button>
+
+        <div class="card">
+          <h3>Only on the headphones</h3>
+          <dl>
+            <dt>Noise cancelling</dt><dd>Press Mode once</dd>
+            <dt>Spatial Audio</dt><dd>Hold Mode</dd>
+            <dt>Dongle or Bluetooth</dt><dd>Press power twice</dd>
+          </dl>
+        </div>
+      </aside>
+    </div>
+
+    <!-- Messages show here. While the app is closed or behind another window, the same message is pop.html. -->
+    <div class="say" id="say" role="status"><span class="ico" id="sayIcon"></span><b id="sayText"></b><button type="button" class="pb" id="undoBtn" hidden>Undo</button></div>
+  </div>
+</main>
+<script src="world.js"></script>
+<script src="art.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,14 @@
+# build results
+app/src-tauri/target/
+app/src-tauri/gen/
+*setup.exe
+__pycache__/
+
+# only for this PC
+*.log
+.claude/
+.code-review-graph/
+.code-review-graphignore
+
+# large preview video
+design/tour.mp4

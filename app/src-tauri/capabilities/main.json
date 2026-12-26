@@ -1,0 +1,6 @@
+{
+  "identifier": "main",
+  "description": "What the two windows may do",
+  "windows": ["main", "pop"],
+  "permissions": ["core:event:default", "core:window:allow-minimize", "core:window:allow-start-dragging"]
+}
