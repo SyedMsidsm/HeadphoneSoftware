@@ -264,13 +264,13 @@ function layout() { zoom = Math.min(innerWidth / 1120, innerHeight / 708); docum
   step = b.eq; ready = step === null; ({ playing, volume, charge, hasMic } = b.live); $('mic').value = b.live.mic; muted.sound = b.live.muted; muted.mic = b.live.micMuted;
   World.start($('world')); drawSet(); drawProfiles(); drawJobs(); $('pName').textContent = mine().name; tab('eq', true); connect(b.live.link); mute(muted.sound); muteMic(muted.mic); layout();
   await Promise.all([
-    listen('live', e => hear(e.payload)), listen('press', e => press(e.payload)), listen('seen', e => World.rest(!e.payload)), listen('eq', e => progress(e.payload)), listen('say', e => say(e.payload.text, { art: picture(e.payload) })),
+    listen('live', e => hear(e.payload)), listen('press', e => press(e.payload)), listen('eq', e => progress(e.payload)), listen('say', e => say(e.payload.text, { art: picture(e.payload) })),
     listen('changed', e => {                                 // a headphone button or the menu next to the clock changed something
       const s = e.payload; if (s.eqOn !== eqOn) { eqOn = s.eqOn; scene(); }
       if (s.current !== current && s.current < profiles.length) { finishEdit(); current = s.current; load(); }
     }),
   ]);
   const now = await invoke('begin'); hear(now.live); if (now.eq !== step) progress(now.eq);   // anything that happened while the page was opening
-  World.rest(!await invoke('ready')); start();
+  await invoke('ready'); World.rest(false); start();
   addEventListener('resize', layout); document.fonts?.ready.then(() => slide(true)); calmly.addEventListener('change', () => { drawSet(); scene(); });
 })();

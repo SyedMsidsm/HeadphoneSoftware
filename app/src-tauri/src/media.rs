@@ -4,8 +4,8 @@ use std::sync::Mutex;
 use windows::{
     Foundation::TypedEventHandler,
     Media::{Control::*, *},
-    Win32::{Foundation::HWND, System::WinRT::ISystemMediaTransportControlsInterop, UI::Shell::SetCurrentProcessExplicitAppUserModelID},
-    core::{HSTRING, Result, factory},
+    Win32::{System::WinRT::ISystemMediaTransportControlsInterop, UI::{Shell::SetCurrentProcessExplicitAppUserModelID, WindowsAndMessaging::{CreateWindowExW, WINDOW_EX_STYLE, WINDOW_STYLE}}},
+    core::{HSTRING, Result, factory, w},
 };
 
 pub const APP: &str = "Muffs.MissionControl";
@@ -42,8 +42,9 @@ pub fn name_app() {
     let _ = unsafe { SetCurrentProcessExplicitAppUserModelID(&HSTRING::from(APP)) };
 }
 
-/// Stands in line for button presses. Must run on the thread of `window`.
-pub fn join_line(window: isize, on: bool, press: impl Fn(Do) + Send + 'static) -> Result<()> {
+/// Stands in line for button presses. Run it on the main thread: Windows ties the place in line to a window there,
+/// and that is an empty one of its own that is never seen, because the real windows come and go.
+pub fn join_line(on: bool, press: impl Fn(Do) + Send + 'static) -> Result<()> {
     let mut line = LINE.lock().unwrap();
     if !on {
         if let Some(c) = line.as_ref() {
@@ -53,7 +54,8 @@ pub fn join_line(window: isize, on: bool, press: impl Fn(Do) + Send + 'static) -
         return Ok(());
     }
     if line.is_none() {
-        let c: SystemMediaTransportControls = unsafe { factory::<SystemMediaTransportControls, ISystemMediaTransportControlsInterop>()?.GetForWindow(HWND(window as *mut _))? };
+        let window = unsafe { CreateWindowExW(WINDOW_EX_STYLE(0), w!("Static"), None, WINDOW_STYLE(0), 0, 0, 0, 0, None, None, None, None)? };
+        let c: SystemMediaTransportControls = unsafe { factory::<SystemMediaTransportControls, ISystemMediaTransportControlsInterop>()?.GetForWindow(window)? };
         c.ButtonPressed(&TypedEventHandler::new(move |_, e: windows::core::Ref<SystemMediaTransportControlsButtonPressedEventArgs>| {
             match e.ok()?.Button()? {
                 SystemMediaTransportControlsButton::Play | SystemMediaTransportControlsButton::Pause => press(Do::Toggle),
@@ -99,7 +101,7 @@ pub fn stay_first() -> bool {
 mod tests {
     use super::*;
     use std::{sync::mpsc::channel, thread, time::{Duration, Instant}};
-    use windows::{Win32::UI::WindowsAndMessaging::*, core::w};
+    use windows::Win32::UI::WindowsAndMessaging::*;
 
     /// Uses the real Windows media controls: cargo test -- --ignored. Presses only its own buttons.
     #[test]
@@ -109,8 +111,7 @@ mod tests {
         crate::audio::com();
         let (tx, rx) = channel();
         thread::spawn(move || unsafe {
-            let win = CreateWindowExW(WINDOW_EX_STYLE(0), w!("Static"), None, WS_OVERLAPPED, 0, 0, 0, 0, None, None, None, None).unwrap();
-            join_line(win.0 as isize, true, move |d| tx.send(d).unwrap()).unwrap();
+            join_line(true, move |d| tx.send(d).unwrap()).unwrap();
             let mut m = MSG::default();
             while GetMessageW(&mut m, None, 0, 0).as_bool() {
                 DispatchMessageW(&m);

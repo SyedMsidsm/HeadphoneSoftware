@@ -36,7 +36,8 @@ async function page(name) {
   const js = async code => { const r = await send('Runtime.evaluate', { expression: code, awaitPromise: true, returnByValue: true }); if (r.result.exceptionDetails) throw Error(r.result.exceptionDetails.exception?.description); return r.result.result.value; };
   return { send, js };
 }
-await open(); const main = await page('index.html'), { js, send } = main, pop = await page('pop.html');
+await open(); let main = await page('index.html'), pop; const js = c => main.js(c), send = (m, p) => main.send(m, p);
+const shown = async () => { try { return (await (await fetch(`http://127.0.0.1:${PORT}/json`)).json()).map(x => x.url.split('/').pop() || 'index.html').sort(); } catch { return []; } };
 const click = async (sel, n = 1) => { const [x, y] = await js(`(()=>{const r=document.querySelector(${JSON.stringify(sel)}).getBoundingClientRect();return [r.x+r.width/2,r.y+r.height/2]})()`); for (const type of ['mousePressed', 'mouseReleased']) await send('Input.dispatchMouseEvent', { type, x, y, button: 'left', clickCount: n }); };
 const key = async (k, code = 0) => { for (const type of ['keyDown', 'keyUp']) await send('Input.dispatchKeyEvent', { type, key: k, code: k, windowsVirtualKeyCode: code }); };
 const type = async s => { await js(`document.activeElement.select?.()`); await send('Input.insertText', { text: s }); };
@@ -48,7 +49,7 @@ const did = () => text('did.txt').split(/\r?\n/).filter(Boolean), clear = () => 
 const said = async (what, words) => { await until(what, () => js(`document.getElementById('say').classList.contains('show') && document.getElementById('sayText').textContent`), words); };
 
 /* start */
-await until('connection text', () => T$('linkText'), 'Connected by Bluetooth'); await wait(1900); await shot('1-start');
+await until('connection text', () => T$('linkText'), 'Connected by Bluetooth'); await until('app is in front', () => askKeys('front'), 'front Muffs Mission Control'); is('no pop-up window before it is needed', await shown(), ['index.html']); await wait(1900); await shot('1-start');
 is('four profiles', await js(`[...document.querySelectorAll('.prof b')].map(b=>b.textContent)`), ['Coding', 'Gaming', 'Movies', 'Music', 'Add profile']);
 is('starts with the sky of its own planet', await js(`[...document.getElementById('world').getContext('2d').getImageData(0,0,1,1).data].slice(0,3)`), [0x13, 0x20, 0x1b]);
 is('volume number', await js(`document.querySelector('#volSeg span').textContent`), '62'); is('mic number', await js(`document.querySelector('#micSeg span').textContent`), '80'); is('battery number', await js(`document.querySelector('#battSeg span').textContent`), '80');
@@ -118,18 +119,23 @@ await click('#resetBtn'); await until('reset', () => [S().profiles.length, S().s
 await click('.sw[data-k=move]'); await until('movement again', () => S().set.move, true);
 
 /* closed: next to the clock, pop-ups, and back */
-is('app is in front', await askKeys('front'), 'front Muffs Mission Control'); await wait(400);
-await click('#closeBtn'); const popped = words => until('pop-up: ' + words, () => pop.js(`document.getElementById('say').classList.contains('show') && document.getElementById('sayText').textContent`), words); await popped('Still running, next to the clock'); await wait(350); await shot('12-pop', pop); is('told once', S().told, true);
+await click('#closeBtn'); pop = await page('pop.html'); const popped = words => until('pop-up: ' + words, () => pop.js(`document.getElementById('say').classList.contains('show') && document.getElementById('sayText').textContent`), words); await popped('Still running, next to the clock'); await wait(350); await shot('12-pop', pop); is('told once', S().told, true);
 const front = await askKeys('front'); is('window is gone', front === 'front Muffs Mission Control', false); is('the pop-up does not take the keyboard', front === 'front Muffs message', false);
 await phones({ link: 'usb' }); await wait(300); clear(); await signal(1, 0); await until('buttons work while closed', did, ['Handy on/off']);
 await js(`__TAURI__.core.invoke('save',{store:{...${JSON.stringify({ x: 0 })},...${JSON.stringify(S())}, current:0, profiles:${JSON.stringify(S().profiles.map(p => ({ ...p, jobs: p.jobs.with(3, 'Next profile').with(5, 'Open this app') })))}}})`); await signal(32, 0); await popped('Gaming'); await signal(64, 0); await until('Open this app', () => askKeys('front'), 'front Muffs Mission Control');
 is('page and file agree', await js(`document.getElementById('pName').textContent`), S().profiles[S().current].name);
+/* memory: a hidden window is thrown away after 10 seconds, and comes back as it was */
+await wait(400); await click('#closeBtn'); await wait(8000); is('still there if opened again soon', (await shown()).includes('index.html'), true); await signal(32, 0); await popped(S().profiles[S().current].name);
+await until('closed window is gone', shown, ['pop.html'], 5000); clear(); for (const s of [1, 0]) await pop.js(`__TAURI__.core.invoke('pretend',{signal:${s}})`); await until('buttons work without a window', did, ['Handy on/off']);
+const t0 = Date.now(); for (const s of [64, 0]) await pop.js(`__TAURI__.core.invoke('pretend',{signal:${s}})`); await until('Open this app makes a new window', () => askKeys('front'), 'front Muffs Mission Control', 8000); console.log(`a new window took ${Date.now() - t0} ms`);
+main = await page('index.html'); await until('the new page is right', () => T$('pName'), S().profiles[S().current].name); await until('and moves', () => js(`new Promise(r=>{const c=document.getElementById('world'),a=c.toDataURL();setTimeout(()=>r(a!==c.toDataURL()),600)})`), true); await shot('13-again');
+await until('the pop-up window is gone too', shown, ['index.html'], 14000);
 
 is('no errors in the app', errors.filter(e => !/^\s*$|DevTools|WebView2|could not write the equaliser file/.test(e)), []);
 app.kill(); await wait(500);
 
 /* a second start: everything is remembered, --hidden stays hidden, and the equaliser file is right */
 fs.writeFileSync(file('settings.json'), text('outs.json')); await open(['--hidden']); await until('equaliser file', () => text('apo/muffs.txt').split('\r\n').slice(1, 4), [`Device: ${OUT}`, 'Preamp: -4 dB', 'GraphicEQ: 31 -4; 62 -3; 125 -2; 250 -2; 500 0; 1000 2; 2000 4; 4000 4; 8000 1; 16000 0'], 8000);
-await wait(2500); is('--hidden stays hidden', (await askKeys('front')) === 'front Muffs Mission Control', false); app.kill(); keys.stdin.end(); keys.kill(); await wait(600);
+await wait(2500); is('no window is made when hidden', await shown(), []); is('--hidden stays hidden', (await askKeys('front')) === 'front Muffs Mission Control', false); app.kill(); keys.stdin.end(); keys.kill(); await wait(600);
 try { fs.rmSync(T, { recursive: true, force: true, maxRetries: 5 }); } catch {}
 console.log(`${good} checks passed, ${bad.length} failed`); process.exit(bad.length ? 1 : 0);

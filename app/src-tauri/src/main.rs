@@ -23,7 +23,7 @@ use std::{
 };
 use store::{HANDY, NORMAL, Store};
 use tauri::{
-    AppHandle, DeviceEventFilter, Emitter, LogicalSize, Manager, PhysicalPosition, State, WindowEvent,
+    AppHandle, DeviceEventFilter, Emitter, LogicalSize, Manager, PhysicalPosition, RunEvent, State, WebviewWindowBuilder, WindowEvent,
     menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
 };
@@ -54,6 +54,8 @@ struct App {
     store: Mutex<Store>,
     live: Mutex<Live>,
     eq_step: Mutex<Option<u8>>,
+    /// The latest pop-up message, for a pop-up window that is still opening.
+    said: Mutex<Option<Say>>,
     to_desk: Sender<Msg>,
     file: PathBuf,
 }
@@ -84,35 +86,92 @@ fn only_noted(what: &str) -> bool {
 static LISTENER: AtomicIsize = AtomicIsize::new(0);
 
 /* ---------- windows and messages ---------- */
+/// A window needs a whole browser (about 150 MB), so each one is made when it is wanted and thrown away
+/// this long after it was hidden. Without windows the app is about 5 MB.
+const KEEP: Duration = Duration::from_secs(10);
+/// Goes up each time the window is shown or hidden, so an old timer knows it is too late.
+static MAIN: AtomicU32 = AtomicU32::new(0);
+static POP: AtomicU32 = AtomicU32::new(0);
+
+/// Makes a window out of sight. Its page calls `ready` or `message` to be shown. Not on the main thread: that would lock up.
+fn make(app: &AppHandle, label: &'static str) {
+    let app = app.clone();
+    thread::spawn(move || {
+        let Some(c) = app.config().app.windows.iter().find(|c| c.label == label) else { return };
+        match WebviewWindowBuilder::from_config(&app, c).and_then(|b| b.build()) {
+            Ok(w) if label == "main" => {
+                if let Ok(Some(m)) = w.primary_monitor() {
+                    let area = m.work_area().size.to_logical::<f64>(m.scale_factor());
+                    let fit = (area.width / 1120.).min(area.height / 708.).min(1.);
+                    let _ = (w.set_size(LogicalSize::new(1120. * fit, 708. * fit)), w.center());
+                }
+            }
+            Ok(w) => drop(w.set_ignore_cursor_events(true)),
+            Err(tauri::Error::WindowLabelAlreadyExists(_) | tauri::Error::WebviewLabelAlreadyExists(_)) => {} // asked twice, one is enough
+            Err(e) => eprintln!("window {label}: {e}"),
+        }
+    });
+}
+
+/// Throws the window away after `KEEP`, unless `count` moves on first.
+fn drop_later(app: &AppHandle, label: &'static str, count: &'static AtomicU32) {
+    let (app, me) = (app.clone(), count.load(Relaxed));
+    thread::spawn(move || {
+        thread::sleep(KEEP);
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || {
+            if let Some(w) = handle.get_webview_window(label).filter(|_| count.load(Relaxed) == me) {
+                let _ = w.destroy();
+            }
+        });
+    });
+}
+
 fn show(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("main") {
-        let _ = (w.show(), w.unminimize(), w.set_focus(), app.emit_to("main", "seen", true));
-    }
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || {
+        MAIN.fetch_add(1, Relaxed);
+        match handle.get_webview_window("main") {
+            Some(w) => drop((w.show(), w.unminimize(), w.set_focus())),
+            None => make(&handle, "main"),
+        }
+    });
 }
 
 fn say(app: &AppHandle, text: impl Into<String>, sign: &'static str, off: bool, patch: Option<String>) {
     let s = Say { text: text.into(), sign, off, patch };
-    if !app.state::<App>().store.lock().unwrap().set.pop {
+    let st = app.state::<App>();
+    if !st.store.lock().unwrap().set.pop {
         return;
     }
     if app.get_webview_window("main").is_some_and(|w| w.is_visible().unwrap_or(false) && w.is_focused().unwrap_or(false)) {
         let _ = app.emit_to("main", "say", s);
         return;
     }
+    *st.said.lock().unwrap() = Some(s.clone());
+    if app.get_webview_window("pop").is_none() {
+        return make(app, "pop"); // its page asks for the message
+    }
+    show_pop(app);
+    let _ = app.emit_to("pop", "say", s);
+}
+
+fn show_pop(app: &AppHandle) {
     let Some(pop) = app.get_webview_window("pop") else { return };
+    let me = POP.fetch_add(1, Relaxed) + 1;
     if let Ok(Some(m)) = pop.primary_monitor() {
         let (area, size) = (m.work_area(), pop.outer_size().unwrap_or_default());
         let x = area.position.x + (area.size.width as i32 - size.width as i32) / 2;
         let y = area.position.y + area.size.height as i32 - size.height as i32;
         let _ = pop.set_position(PhysicalPosition::new(x, y));
     }
-    let _ = (pop.show(), app.emit_to("pop", "say", s));
-    static LATEST: AtomicU32 = AtomicU32::new(0);
-    let me = LATEST.fetch_add(1, Relaxed) + 1;
+    let _ = pop.show();
+    let app = app.clone();
     thread::spawn(move || {
         thread::sleep(Duration::from_millis(2600));
-        if LATEST.load(Relaxed) == me {
+        if POP.load(Relaxed) == me {
             let _ = pop.hide();
+            drop_later(&app, "pop", &POP);
         }
     });
 }
@@ -127,7 +186,9 @@ fn close_main(app: &AppHandle) {
         return app.exit(0);
     }
     if let Some(w) = app.get_webview_window("main") {
-        let _ = (w.hide(), app.emit_to("main", "seen", false));
+        let _ = w.hide();
+        MAIN.fetch_add(1, Relaxed);
+        drop_later(app, "main", &MAIN); // not at once: the page may still be saving, and it may be opened again
     }
     if !told {
         say(app, "Still running, next to the clock", "", false, None);
@@ -265,9 +326,8 @@ fn join_line(app: &AppHandle) {
     *last = on;
     let handle = app.clone();
     let _ = app.run_on_main_thread(move || {
-        let Some(Ok(hwnd)) = handle.get_webview_window("main").map(|w| w.hwnd()) else { return };
         let desk = handle.state::<App>().to_desk.clone();
-        if let Err(e) = media::join_line(hwnd.0 as isize, on, move |d| drop(desk.send(Msg::Bluetooth(d)))) {
+        if let Err(e) = media::join_line(on, move |d| drop(desk.send(Msg::Bluetooth(d)))) {
             eprintln!("Bluetooth buttons: {e}");
         }
     });
@@ -563,13 +623,16 @@ struct Start {
 fn begin(st: State<App>) -> Start {
     Start { store: st.store.lock().unwrap().clone(), live: st.live.lock().unwrap().clone(), eq: *st.eq_step.lock().unwrap(), fresh: Store::default() }
 }
+/// The page is drawn and may be seen.
 #[tauri::command]
-fn ready(app: AppHandle) -> bool {
-    let seen = !std::env::args().any(|a| a == "--hidden");
-    if seen {
-        show(&app);
-    }
-    seen
+fn ready(app: AppHandle) {
+    show(&app);
+}
+/// The pop-up page has just opened and wants its message.
+#[tauri::command]
+fn message(app: AppHandle, st: State<App>) -> Option<Say> {
+    show_pop(&app);
+    st.said.lock().unwrap().clone()
 }
 #[tauri::command]
 fn save(app: AppHandle, store: Store) {
@@ -635,13 +698,13 @@ fn main() {
     let store = Store::load(&file);
     let (to_desk, inbox) = channel();
     let presses = to_desk.clone();
-    let state = App { eq_step: Mutex::new(eq_step(&store.outs)), store: Mutex::new(store), live: Mutex::new(Live::default()), to_desk, file };
+    let state = App { eq_step: Mutex::new(eq_step(&store.outs)), store: Mutex::new(store), live: Mutex::new(Live::default()), said: Mutex::new(None), to_desk, file };
     let mut builder = tauri::Builder::default().manage(state).device_event_filter(DeviceEventFilter::Always); // no raw keyboard input in this process
     if test().is_none() {
         builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)));
     }
     builder
-        .invoke_handler(tauri::generate_handler![begin, ready, save, sound, close, set_up, pretend])
+        .invoke_handler(tauri::generate_handler![begin, ready, message, save, sound, close, set_up, pretend])
         .on_window_event(|w, e| {
             if let WindowEvent::CloseRequested { api, .. } = e {
                 api.prevent_close();
@@ -654,15 +717,8 @@ fn main() {
             let app = app.handle().clone();
             let live = if test().is_some() { Live { link: "bt", volume: 62, has_mic: true, mic: 80, charge: Some(80), ..Live::default() } } else { Live::default() };
 
-            if let Some(w) = app.get_webview_window("main") {
-                if let Ok(Some(m)) = w.primary_monitor() {
-                    let area = m.work_area().size.to_logical::<f64>(m.scale_factor());
-                    let fit = (area.width / 1120.).min(area.height / 708.).min(1.);
-                    let _ = (w.set_size(LogicalSize::new(1120. * fit, 708. * fit)), w.center());
-                }
-            }
-            if let Some(w) = app.get_webview_window("pop") {
-                let _ = w.set_ignore_cursor_events(true);
+            if !std::env::args().any(|a| a == "--hidden") {
+                make(&app, "main");
             }
             TrayIconBuilder::with_id("tray")
                 .icon(app.default_window_icon().unwrap().clone())
@@ -687,8 +743,13 @@ fn main() {
             thread::spawn(move || Desk { app, sound: Sound::default(), pretend: test().map(|_| live), live: Live::default(), older: 0, looked: Instant::now() - POLL, ticks: 0, heard: None, charge: None }.run(inbox));
             Ok(())
         })
-        .run(tauri::generate_context!())
-        .expect("the app could not start");
+        .build(tauri::generate_context!())
+        .expect("the app could not start")
+        .run(|_, e| {
+            if let RunEvent::ExitRequested { code: None, api, .. } = e {
+                api.prevent_exit(); // the last window is gone, but the buttons and the icon next to the clock go on
+            }
+        });
 }
 
 #[cfg(test)]
